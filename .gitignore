@@ -5,3 +5,16 @@ __pycache__/
 .venv/
 venv/
 *.log
+backend/.venv/
+**/__pycache__/
+*.pyc
+frontend/node_modules/
+frontend/.next/
+.env
+*.swp
+.env.*
+!.env.example
+.pytest_cache/
+*.tsbuildinfo
+
+supabase/.temp/

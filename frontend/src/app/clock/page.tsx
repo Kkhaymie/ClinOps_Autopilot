@@ -1,127 +1,95 @@
-// frontend/src/app/clock/page.tsx
-'use client'
-import { useEffect, useState } from 'react'
-import { PageLayout }    from '@/components/PageLayout'
-import { SeverityBadge } from '@/components/SeverityBadge'
-import { AdverseEvent } from '@/lib/types'
-import { api }           from '@/lib/api'
-import { deadlineStatus, formatDate, channelIcon } from '@/lib/utils'
-import { Clock, AlertOctagon } from 'lucide-react'
-
+"use client";
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { useAuth } from "@/lib/auth";
+import { Case, request, errorMessage, date } from "@/lib/portal";
+import { Shell } from "@/components/shell";
+import { Badge, Empty, ErrorBox } from "@/components/ui";
 export default function ClockPage() {
-  const [events, setEvents] = useState<AdverseEvent[]>([])
-  const [loading, setLoading] = useState(true)
-  const [tick, setTick] = useState(0)
-
-    useEffect(() => {
-      api.clock()
-        .then(r => setEvents(r.data || []))
-        .catch(console.error)
-        .finally(() => setLoading(false))
-
-        // Reload every 5 minutes
- const dataI = setInterval(() => {
-   api.clock().then(r => setEvents(r.data || [])).catch(console.error)
- }, 300_000)
-
- // Tick every minute to update countdowns
- const tickI = setInterval(() => setTick(t => t + 1), 60_000)
-
-  return () => { clearInterval(dataI); clearInterval(tickI) }
-}, [])
-
-const sorted = [...events].sort((a, b) => {
-  if (!a.regulatory_deadline) return 1
-  if (!b.regulatory_deadline) return -1
-  return new Date(a.regulatory_deadline).getTime() -
-         new Date(b.regulatory_deadline).getTime()
-})
-
-return (
-  <PageLayout
-    title="Compliance Clock"
-    subtitle="Regulatory reporting deadlines — live countdown"
-  >
-    {loading ? (
-      <div className="text-center py-20 text-gray-400">Loading...</div>
-    ) : sorted.length === 0 ? (
-      <div className="text-center py-20 text-gray-400">
-        <Clock size={48} className="mx-auto mb-3 opacity-30" />
-        <p>No open deadlines. All reports are up to date.</p>
-      </div>
-    ) : (
-      <div className="space-y-3 max-w-4xl">
-        {sorted.map(ae => {
-          const ds = ae.regulatory_deadline
-            ? deadlineStatus(ae.regulatory_deadline)
-            : null
-          const isOverdue = ds?.label === 'OVERDUE'
-
-         return (
-           <div
-             key={ae.id}
-             className={`bg-white rounded-xl border shadow-sm p-5
-               ${isOverdue
-                 ? 'border-red-300 bg-red-50'
-        : 'border-gray-100'}`}
->
-    <div className="flex items-center justify-between gap-4">
-      <div className="flex items-center gap-3 min-w-0">
-        {isOverdue && (
-           <AlertOctagon
-             size={20}
-             className="text-red-500 shrink-0"
-           />
-        )}
-        <span className="text-lg shrink-0">
-           {channelIcon(ae.channel)}
-        </span>
-        <div className="min-w-0">
-           <div className="flex items-center gap-2 flex-wrap">
-             <span className="font-semibold text-sm">
-               {ae.patients?.patient_code}
-             </span>
-             <span className="text-xs text-gray-400">
-               {ae.patients?.full_name}
-             </span>
-             <SeverityBadge severity={ae.severity} />
-           </div>
-           <p className="text-xs text-gray-500 mt-0.5">
-             {ae.trials?.regulatory_body} —{' '}
-             Drug: {ae.trials?.drug_name}
-             {ae.is_backdated && (
-               <span className="ml-2 text-red-500 font-medium">
-                 ⚠️ Backdated ({ae.backdated_gap_days}d ago)
-               </span>
-             )}
-           </p>
+  const { member } = useAuth();
+  const [rows, setRows] = useState<Case[]>([]);
+  const [error, setError] = useState("");
+  const load = useCallback(() => {
+    if (member && member.role !== "participant" && !member.must_change_password)
+      request<{ data: Case[] }>("/deadlines")
+        .then((r) => {
+          setRows(r.data);
+          setError("");
+        })
+        .catch((e) => setError(errorMessage(e)));
+  }, [member]);
+  useEffect(() => {
+    load();
+    const timer = setInterval(() => {
+      if (!document.hidden) load();
+    }, 30000);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [load]);
+  return (
+    <Shell
+      title="Keep reporting on time"
+      eyebrow="REPORTING DEADLINES"
+      description="Care team deadlines with their recorded rule and rationale."
+    >
+      <section className="panel">
+        <div className="section-heading">
+          <h2>Upcoming and overdue cases</h2>
+          <button className="btn btn-outline" onClick={load}>
+            Refresh
+          </button>
         </div>
-      </div>
-
-      <div className="shrink-0 text-right">
-        {ds ? (
-          <div className={`px-4 py-2 rounded-lg ${ds.bg}`}>
-            <p className={`text-2xl font-bold ${ds.colour}`}>
-              {ds.label}
-            </p>
-            <p className="text-xs text-gray-500">
-              {ae.regulatory_deadline
-                                ? formatDate(ae.regulatory_deadline)
-                                : ''}
-                            </p>
-                          </div>
-                       ) : (
-                          <span className="text-gray-400 text-sm">
-                            No deadline set
-                          </span>
-                       )}
-                     </div>
-                   </div>
-                 </div>
-                )
-              })}
-            </div>
-          )}
-        </PageLayout>
-    )
+        <p className="subtitle">
+          Set a deadline during case review using the applicable study,
+          jurisdiction, and rule version. Severity alone does not determine a
+          regulatory deadline.
+        </p>
+        <ErrorBox message={error} />
+        {!rows.length && !error ? (
+          <Empty
+            title="No outstanding deadlines"
+            description="Cases with a recorded deadline appear here until submitted or closed."
+          />
+        ) : (
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Case / study</th>
+                  <th>Deadline</th>
+                  <th>Status</th>
+                  <th>Rule</th>
+                  <th>Reason</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((c) => (
+                  <tr key={c.id}>
+                    <td>
+                      <Link className="text-link" href={`/cases/${c.id}`}>
+                        #{c.id.slice(0, 8)} • {c.clinops_trials?.name}
+                      </Link>
+                    </td>
+                    <td>{date(c.regulatory_deadline!)}</td>
+                    <td>
+                      <Badge
+                        value={
+                          new Date(c.regulatory_deadline!) < new Date()
+                            ? "Overdue"
+                            : c.state
+                        }
+                      />
+                    </td>
+                    <td>{c.deadline_rule_version}</td>
+                    <td>{c.deadline_reason}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </Shell>
+  );
 }
