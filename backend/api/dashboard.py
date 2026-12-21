@@ -42,7 +42,7 @@ async def health():
     return {
         "status": "running",
         "product": "ClinOps Autopilot",
-        "company": "Sentara Health Technologies"
+        "company": "Nexatria Technologies Ltd."
     }
 
 

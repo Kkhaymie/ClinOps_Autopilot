@@ -1,112 +1,129 @@
-// frontend/src/app/signals/page.tsx
-'use client'
-import { useEffect, useState } from 'react'
-import { PageLayout }    from '@/components/PageLayout'
-import { SafetySignal } from '@/lib/types'
-import { api }           from '@/lib/api'
-import { formatDate }    from '@/lib/utils'
-import {
-  AlertTriangle, Users, Pill
-} from 'lucide-react'
-
-export default function SignalsPage() {
-  const [signals, setSignals] = useState<SafetySignal[]>([])
-  const [loading, setLoading] = useState(true)
-
-    useEffect(() => {
-      api.signals()
-    .then(r => setSignals(r.data || []))
-    .catch(console.error)
-    .finally(() => setLoading(false))
-}, [])
-
-return (
-  <PageLayout
-    title="Safety Signals"
-    subtitle="Cross-patient adverse event pattern detection"
-  >
-    {loading ? (
-      <div className="text-center py-20 text-gray-400">Loading...</div>
-    ) : signals.length === 0 ? (
-      <div className="text-center py-20 text-gray-400">
-        <AlertTriangle size={48} className="mx-auto mb-3 opacity-30" />
-        <p>No open safety signals detected.</p>
+"use client";
+import { useCallback, useEffect, useState } from "react";
+import { Activity } from "lucide-react";
+import { useAuth } from "@/lib/auth";
+import { Signal, date, errorMessage, post, request } from "@/lib/portal";
+import { Shell } from "@/components/shell";
+import { Badge, Empty, ErrorBox, Modal } from "@/components/ui";
+export default function Signals() {
+  const { member } = useAuth();
+  const [data, setData] = useState<Signal[]>([]);
+  const [error, setError] = useState("");
+  const [selected, setSelected] = useState<Signal | null>(null);
+  const [state, setState] = useState("INVESTIGATING");
+  const [notes, setNotes] = useState("");
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    if (!member || member.role === "participant" || member.must_change_password)
+      return;
+    try {
+      setData((await request<{ data: Signal[] }>("/signals")).data);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }, [member]);
+  useEffect(() => {
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void load();
+    });
+    return () => {
+      active = false;
+    };
+  }, [load]);
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await post(`/signals/${selected!.id}`, { state, notes });
+      setSelected(null);
+      await load();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Shell
+      title="Look beyond the individual report"
+      eyebrow="SAFETY SIGNALS"
+      description="Exploratory symptom clusters from human-reviewed cases, ready for clinical investigation."
+    >
+      <div className="integration-intro">
+        <Activity size={24} />
+        <p>
+          Three or more participants reporting the same normalised symptom
+          within 72 hours can create a signal. A cluster is a prompt to
+          investigate; it does not establish a drug-related cause.
+        </p>
       </div>
-    ) : (
-      <div className="space-y-4 max-w-3xl">
-        {signals.map(sig => (
-          <div
-            key={sig.id}
-            className="bg-white rounded-xl border border-orange-200
-                       border-l-4 border-l-orange-500 shadow-sm p-5"
-          >
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex items-start gap-3">
-                <AlertTriangle
-                  size={22}
-                  className="text-orange-500 mt-0.5 shrink-0"
-                />
-                <div>
-                  <p className="font-semibold text-gray-900">
-                    Safety Signal — {sig.signal_type.replace(/_/g,' ')}
-                  </p>
-                  <p className="text-xs text-gray-500 mt-0.5">
-                    Detected {formatDate(sig.detection_time)}
-                  </p>
-                </div>
+      <ErrorBox message={error} />
+      {!data.length ? (
+        <Empty
+          title="No symptom clusters detected"
+          description="Signals appear when matching symptoms occur across reviewed participant cases."
+        />
+      ) : (
+        <div className="signal-grid">
+          {data.map((s) => (
+            <section className="panel signal-card" key={s.id}>
+              <div className="section-heading">
+                <span className="large-icon">
+                  <Activity />
+                </span>
+                <Badge value={s.state} />
               </div>
-              <span className="text-xs bg-orange-100 text-orange-700
-                               px-2.5 py-1 rounded-full font-medium
-                               shrink-0">
-    {sig.status}
-  </span>
-</div>
-
-<div className="mt-4 grid grid-cols-3 gap-3">
-  <div className="bg-gray-50 rounded-lg p-3 text-center">
-    <Users size={18} className="mx-auto text-gray-400 mb-1" />
-    <p className="text-2xl font-bold text-gray-900">
-      {sig.affected_patient_count}
-    </p>
-    <p className="text-xs text-gray-500">Patients affected</p>
-  </div>
-  <div className="bg-gray-50 rounded-lg p-3">
-    <p className="text-[10px] uppercase text-gray-400
-                  font-medium mb-1">
-      Common symptoms
-    </p>
-    <div className="flex flex-wrap gap-1">
-      {sig.common_symptoms.map(s => (
-        <span key={s}
-          className="text-xs bg-blue-50 text-blue-700
-                     px-2 py-0.5 rounded-full">
-          {s}
-        </span>
-      ))}
-    </div>
-  </div>
-  <div className="bg-gray-50 rounded-lg p-3">
-    <Pill size={16} className="text-gray-400 mb-1" />
-    <p className="text-[10px] uppercase text-gray-400
-                  font-medium">
-      Drug batch
-    </p>
-    <p className="text-sm font-semibold text-gray-700">
-      {sig.drug_batch || 'Multiple / Unknown'}
-    </p>
-  </div>
-</div>
-
-<div className="mt-4 bg-orange-50 border border-orange-100
-                rounded-lg px-4 py-3 text-sm text-orange-900
-                leading-relaxed">
-  <span className="font-semibold">Recommendation: </span>
-                    {sig.recommendation}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </PageLayout>
-    )
+              <h2>{s.symptom}</h2>
+              <div className="signal-count">
+                <strong>{s.participant_ids.length}</strong>
+                <span>participants</span>
+              </div>
+              <p>
+                {s.case_ids.length} reviewed cases • {date(s.created_at)}
+              </p>
+              {s.notes && <p>{s.notes}</p>}
+              <button
+                className="btn btn-outline btn-full"
+                onClick={() => {
+                  setSelected(s);
+                  setNotes(s.notes || "");
+                  setState("INVESTIGATING");
+                }}
+              >
+                Review signal
+              </button>
+            </section>
+          ))}
+        </div>
+      )}
+      {selected && (
+        <Modal title="Record signal review" onClose={() => setSelected(null)}>
+          <form onSubmit={save}>
+            <label>
+              Status
+              <select value={state} onChange={(e) => setState(e.target.value)}>
+                {["INVESTIGATING", "DISMISSED", "CLOSED"].map((s) => (
+                  <option key={s}>{s}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Investigation notes
+              <textarea
+                required
+                rows={5}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+              />
+            </label>
+            <ErrorBox message={error} />
+            <button className="btn btn-primary btn-full" disabled={busy}>
+              {busy ? "Saving…" : "Save review"}
+            </button>
+          </form>
+        </Modal>
+      )}
+    </Shell>
+  );
 }

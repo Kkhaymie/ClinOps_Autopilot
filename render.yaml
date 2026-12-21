@@ -1,0 +1,26 @@
+# Free testing: only the API runs on Render. Run the worker on your computer.
+# See docs/free-testing.md. No paid compute is provisioned by this Blueprint.
+services:
+  - type: web
+    name: clinops-hospital-api
+    runtime: docker
+    repo: https://github.com/PapyT/ClinOps_Autopilot
+    branch: feature/hospital-platform
+    region: oregon
+    plan: free
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    dockerCommand: python main.py
+    healthCheckPath: /api/v2/health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: SUPABASE_URL
+        value: https://pazuavxernrcjsxfczzc.supabase.co
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: CLINOPS_ALLOWED_ORIGINS
+        value: https://clin-ops-autopilot.vercel.app,https://clin-ops-autopilot-sentara-health.vercel.app,https://clin-ops-autopilot-git-feature-hospital-platform-sentara-health.vercel.app
+      - key: CLINOPS_MEDIA_HOSTS
+        value: lookaside.fbsbx.com
+      - key: PYTHONUNBUFFERED
+        value: "1"
