@@ -47,6 +47,42 @@ def payload():
     return {"body": "My symptoms are worse", "idempotency_key": str(uuid4())}
 
 
+@pytest.mark.parametrize("path,body", [
+    ("/login", {"organisation_id": "SYNTHETIC-PRIVATE", "identifier": "test",
+                "password": "SYNTHETIC-PRIVATE"}),
+    ("/password-recovery/complete", {"token_hash": "SYNTHETIC-PRIVATE",
+                                    "password": "SECRET"}),
+    ("/reports", {"body": {"text": "SYNTHETIC-PRIVATE"},
+                  "idempotency_key": "SYNTHETIC-PRIVATE"}),
+    ("/reports", {"body": "fictional", "idempotency_key": str(uuid4()),
+                  "SYNTHETIC-PRIVATE": "SECRET"}),
+])
+def test_validation_errors_do_not_echo_sensitive_input(client, path, body):
+    response = client.post("/api/v2" + path, json=body)
+    assert response.status_code == 422
+    assert response.json() == {
+        "detail": "Invalid request. Check the required fields and their format."
+    }
+    assert "SYNTHETIC-PRIVATE" not in response.text
+    assert "SECRET" not in response.text
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["Referrer-Policy"] == "no-referrer"
+
+
+def test_unexpected_errors_hide_exception_details_and_private_paths(client, monkeypatch, caplog):
+    def fail(*args, **kwargs):
+        raise RuntimeError("SYNTHETIC-PRIVATE-EXCEPTION")
+    monkeypatch.setattr(api, "one", fail)
+    response = client.get("/api/v2/organisation/SYNTHETIC-PRIVATE-PATH")
+    assert response.status_code == 503
+    assert "SYNTHETIC-PRIVATE" not in response.text
+    assert "SYNTHETIC-PRIVATE" not in caplog.text
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["Referrer-Policy"] == "no-referrer"
+
+
 def test_worker_shutdown_stops_claiming_between_queues(monkeypatch):
     import threading
 

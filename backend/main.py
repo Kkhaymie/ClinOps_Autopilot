@@ -5,6 +5,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from portal.api import router
@@ -36,9 +37,21 @@ app.add_middleware(
 )
 
 
+PRIVATE_HEADERS = {
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
+
+
 @app.middleware("http")
 async def private_responses(request: Request, call_next):
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    except Exception as error:
+        # Handle failures here rather than re-raising into the ASGI server,
+        # whose default traceback can include sensitive exception text.
+        response = await unavailable(request, error)
     if request.url.path.startswith("/api/v2/inbound/"):
         # Log only the server's route template and a validated channel UUID.
         # Never log the full URL, query token, headers, sender or report body.
@@ -54,10 +67,19 @@ async def private_responses(request: Request, call_next):
             request.method,
             response.status_code,
         )
-    response.headers["Cache-Control"] = "no-store"
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers.update(PRIVATE_HEADERS)
     return response
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, error: RequestValidationError):
+    # Pydantic error details can contain the submitted password, token,
+    # health report, or an attacker-controlled field name. Do not echo them.
+    return JSONResponse(
+        status_code=422,
+        content={"detail": "Invalid request. Check the required fields and their format."},
+        headers=PRIVATE_HEADERS,
+    )
 
 
 @app.exception_handler(Exception)
@@ -65,11 +87,12 @@ async def unavailable(request: Request, error: Exception):
     logging.getLogger("clinops").error(
         "API operation failed: %s %s (%s)",
         request.method,
-        request.url.path,
+        getattr(request.scope.get("route"), "path", "unmatched"),
         type(error).__name__,
     )
     return JSONResponse(
         status_code=503,
+        headers=PRIVATE_HEADERS,
         content={
             "detail": "This operation could not be completed. Please retry or contact your hospital."
         },
