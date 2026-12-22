@@ -12,11 +12,22 @@ if ($LASTEXITCODE -ne 0) { throw 'Start Docker Desktop and wait until its engine
 docker compose version *> $null
 if ($LASTEXITCODE -ne 0) { throw 'Docker Compose is required. Update Docker Desktop.' }
 
+$previousUrl = $env:SUPABASE_URL
 $previousKey = $env:SUPABASE_SERVICE_ROLE_KEY
 $previousGroqKey = $env:GROQ_API_KEY
 $previousProvider = $env:CLINOPS_AI_PROVIDER
 $code = 0
 try {
+    if ([string]::IsNullOrWhiteSpace($env:SUPABASE_URL)) {
+        $env:SUPABASE_URL = (Read-Host 'Enter the intended Supabase API URL (no default)').Trim()
+    }
+    $target = $null
+    if (-not [Uri]::TryCreate($env:SUPABASE_URL, [UriKind]::Absolute, [ref]$target) -or
+        ($target.Scheme -ne 'https' -and
+         -not ($target.Scheme -eq 'http' -and $target.Host -in @('localhost','127.0.0.1','host.docker.internal'))) -or
+        $target.UserInfo -or $target.Query -or $target.Fragment -or $target.AbsolutePath -ne '/') {
+        throw 'Set an HTTPS Supabase origin or an explicitly local HTTP origin.'
+    }
     if (-not $previousKey) {
         $secret = Read-Host 'Paste the ClinOps Supabase service-role key (hidden)' -AsSecureString
         $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)
@@ -52,6 +63,7 @@ try {
     }
     $code = $LASTEXITCODE
 } finally {
+    $env:SUPABASE_URL = $previousUrl
     $env:SUPABASE_SERVICE_ROLE_KEY = $previousKey
     $env:GROQ_API_KEY = $previousGroqKey
     $env:CLINOPS_AI_PROVIDER = $previousProvider

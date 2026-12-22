@@ -9,7 +9,7 @@ import json
 import logging
 import os
 import signal
-from uuid import uuid4
+from uuid import UUID, uuid4
 import subprocess
 import tempfile
 import threading
@@ -253,6 +253,19 @@ def media_text(f):
     raise ValueError("This attachment needs manual review")
 
 
+def ai_allowed(hospital_id, env_name="CLINOPS_AI_ALLOWED_ORGANISATION_IDS"):
+    """Explicit, server-controlled organisation approval; invalid config fails closed."""
+    try:
+        approved = {
+            UUID(value.strip())
+            for value in os.getenv(env_name, "").split(",")
+            if value.strip()
+        }
+        return UUID(str(hospital_id)) in approved
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+
 def process(job):
     message = one(
         "clinops_messages", id=job["message_id"], hospital_id=job["hospital_id"]
@@ -269,20 +282,31 @@ def process(job):
         or []
     )
     parts = [message["body"]]
-    warnings = []
-    for f in files:
-        try:
-            parts.append(media_text(f))
-        except Exception:
-            log.error("Attachment analysis failed for %s", f["id"])
-            warnings.append("Attachment " + f["filename"] + " requires manual review")
-    if not "".join(parts).strip() or warnings:
+    if not ai_allowed(job["hospital_id"]):
         assessment = Assessment(
-            summary="Review original text and attachments.",
-            uncertainties=warnings or ["No readable content"],
+            summary="External AI is not enabled for this organisation. Review the original report and attachments.",
+            uncertainties=["Manual assessment required: organisation AI approval absent"],
+        )
+    elif files and not ai_allowed(job["hospital_id"], "CLINOPS_AI_MEDIA_ALLOWED_ORGANISATION_IDS"):
+        assessment = Assessment(
+            summary="Attachment analysis is not enabled. Review the original report and attachments.",
+            uncertainties=["Manual assessment required: attachment AI approval absent"],
         )
     else:
-        assessment = ai_text("\n".join(parts), trial)
+        warnings = []
+        for f in files:
+            try:
+                parts.append(media_text(f))
+            except Exception:
+                log.error("Attachment analysis failed for %s", f["id"])
+                warnings.append("Attachment " + f["filename"] + " requires manual review")
+        if not "".join(parts).strip() or warnings:
+            assessment = Assessment(
+                summary="Review original text and attachments.",
+                uncertainties=warnings or ["No readable content"],
+            )
+        else:
+            assessment = ai_text("\n".join(parts), trial)
     # Persist the analysis even if a staff member has already reviewed the case.
     # Only suggestions on untouched cases are updated, never overwrite a human decision.
     outcome = assessment.model_dump()

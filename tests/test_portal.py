@@ -83,6 +83,48 @@ def test_unexpected_errors_hide_exception_details_and_private_paths(client, monk
     assert response.headers["Referrer-Policy"] == "no-referrer"
 
 
+@pytest.mark.parametrize("text_permission,media_permission,attachments,expected_text,expected_media", [
+    ("", "", True, False, False),
+    ("invalid", "", False, False, False),
+    ("other", "", False, False, False),
+    ("approved-invalid", "", False, False, False),
+    ("approved", "", True, False, False),
+    ("approved", "", False, True, False),
+    ("approved", "approved", True, True, True),
+])
+def test_worker_external_ai_requires_organisation_approval(
+    monkeypatch, text_permission, media_permission, attachments, expected_text, expected_media
+):
+    values = {"approved": H, "other": str(uuid4()), "approved-invalid": H + ",invalid"}
+    monkeypatch.setenv("CLINOPS_AI_ALLOWED_ORGANISATION_IDS", values.get(text_permission, text_permission))
+    monkeypatch.setenv("CLINOPS_AI_MEDIA_ALLOWED_ORGANISATION_IDS", values.get(media_permission, media_permission))
+    db = MagicMock()
+    db.table.return_value.select.return_value.eq.return_value.eq.return_value.execute.return_value.data = (
+        [{"id": "fixture", "filename": "fixture.txt"}] if attachments else []
+    )
+    monkeypatch.setattr(worker, "supabase", db)
+    rows = {
+        "clinops_messages": {"id": MID, "body": "Fictional report"},
+        "clinops_cases": {"trial_id": PID, "urgency": "Unassessed"},
+        "clinops_trials": {"name": "Fictional trial"},
+    }
+    monkeypatch.setattr(worker, "one", lambda table, **filters: rows[table])
+    text_call = MagicMock(return_value=Assessment(summary="Fictional assessment", severity="Mild"))
+    media_call = MagicMock(return_value="Fictional attachment")
+    monkeypatch.setattr(worker, "ai_text", text_call)
+    monkeypatch.setattr(worker, "media_text", media_call)
+    worker.process({"id": CID, "hospital_id": H, "case_id": CID,
+                    "message_id": MID, "lease_token": str(uuid4())})
+    assert text_call.called == expected_text
+    assert media_call.called == expected_media
+    rpc, args = db.rpc.call_args.args
+    assert rpc == "clinops_complete_assessment"
+    if not expected_text:
+        assert args["assessment"]["severity"] == "Unassessed"
+        assert not args["assessment"]["response_draft"]
+        assert args["transcription"] == ""
+
+
 def test_worker_shutdown_stops_claiming_between_queues(monkeypatch):
     import threading
 

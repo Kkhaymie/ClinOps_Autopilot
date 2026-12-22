@@ -5,11 +5,13 @@ services:
       dockerfile: Dockerfile
     command: python -m portal.worker
     environment:
-      SUPABASE_URL: https://pazuavxernrcjsxfczzc.supabase.co
+      SUPABASE_URL: ${SUPABASE_URL:?Set the intended database API URL explicitly}
       SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?Run start-worker.ps1 or set the server key in your shell}
       MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       CLINOPS_AI_PROVIDER: ${CLINOPS_AI_PROVIDER:-auto}
+      CLINOPS_AI_ALLOWED_ORGANISATION_IDS: ${CLINOPS_AI_ALLOWED_ORGANISATION_IDS:-}
+      CLINOPS_AI_MEDIA_ALLOWED_ORGANISATION_IDS: ${CLINOPS_AI_MEDIA_ALLOWED_ORGANISATION_IDS:-}
       CLINOPS_GROQ_MODEL: ${CLINOPS_GROQ_MODEL:-openai/gpt-oss-20b}
       CLINOPS_TEXT_MODEL: ${CLINOPS_TEXT_MODEL:-mistral-small-latest}
       CLINOPS_VISION_MODEL: ${CLINOPS_VISION_MODEL:-pixtral-large-latest}

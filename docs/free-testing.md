@@ -32,7 +32,8 @@ Enter organisation details and a temporary password of at least 12 characters. S
 
 - Render Free may sleep; the first request after inactivity can take around a minute.
 - Reports are saved by the API even when your worker is off, but queued analysis, external receipt matching, scheduled checks and outbound delivery wait for it to run again.
-- AI keys are optional. Without them, the worker preserves reports for manual assessment. Adding Mistral/Groq or messaging credentials can incur provider charges independently of hosting.
+- AI keys are optional. An API key alone never authorises report processing. Set the worker's comma-separated CLINOPS_AI_ALLOWED_ORGANISATION_IDS to approved fictional organisations only. Attachments also require CLINOPS_AI_MEDIA_ALLOWED_ORGANISATION_IDS. Leave both empty for manual review. Adding provider credentials can incur charges independently of hosting.
+- Set SUPABASE_URL to the intended isolated database API origin before the launcher starts; it no longer defaults to the existing hosted project. With Windows Docker and a local host service, use http://host.docker.internal with the local API port where supported. Never reuse hosted service credentials for a local database.
 - Stay within the providers' free quotas; this setup does not change any existing account subscriptions. The old Render API and new API share the workspace's free-hour allowance.
 - Use small synthetic reports during testing. Test recorded audio/video with Docker running before relying on those flows.
 
