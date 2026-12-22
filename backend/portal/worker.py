@@ -89,6 +89,19 @@ def ai_text(text, trial):
         r = client.post(
             endpoint, headers={"Authorization": "Bearer " + key}, json=payload
         )
+        # Deterministic provider-side JSON rejection must not delay human review
+        # or be retried as though it were a temporary transport outage.
+        if provider == "groq" and r.status_code == 400:
+            try:
+                error = r.json().get("error", {})
+            except (ValueError, AttributeError):
+                error = {}
+            if isinstance(error, dict) and error.get("code") == "json_validate_failed":
+                log.warning("AI response failed JSON validation; manual assessment required")
+                return Assessment(
+                    summary="AI output could not be validated. Review the original report.",
+                    uncertainties=["Manual assessment required: AI output validation failed"],
+                )
         r.raise_for_status()
         choice = r.json()["choices"][0]
         if choice.get("finish_reason", "stop") != "stop":

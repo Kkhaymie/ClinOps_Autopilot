@@ -603,6 +603,32 @@ def test_ai_rejects_truncated_refused_or_invalid_assessment(monkeypatch, respons
         worker.ai_text("Synthetic report", {"name": "Test"})
 
 
+def test_groq_json_validation_failure_routes_to_manual_review(monkeypatch, caplog):
+    import httpx
+
+    calls = []
+
+    def respond(request):
+        calls.append(request.url.host)
+        return httpx.Response(400, json={"error": {
+            "code": "json_validate_failed",
+            "message": "synthetic provider detail must not be logged",
+        }})
+
+    client = httpx.Client(transport=httpx.MockTransport(respond), trust_env=False)
+    monkeypatch.setattr(worker.httpx, "Client", lambda **kwargs: client)
+    monkeypatch.setenv("CLINOPS_AI_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "groq-test")
+    monkeypatch.setenv("MISTRAL_API_KEY", "mistral-test")
+    result = worker.ai_text("Synthetic report", {"name": "Test"})
+    assert result.severity == result.urgency == result.category == "Unassessed"
+    assert result.expectedness == "Unknown"
+    assert "Manual assessment required" in result.uncertainties[0]
+    assert not result.response_draft
+    assert calls == ["api.groq.com"]
+    assert "synthetic provider detail" not in caplog.text
+
+
 def test_ai_429_has_no_silent_failover_and_diagnostic_hides_secrets(
     monkeypatch, capsys
 ):
