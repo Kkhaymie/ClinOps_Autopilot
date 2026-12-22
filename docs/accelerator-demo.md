@@ -29,13 +29,13 @@ Organisation and site membership govern access. AI produces a structured suggest
 | Backend test suite | 65 passed | Mocked/unit API contracts, not clinical validity |
 | Synthetic API acceptance | 9/9 | Local isolated database |
 | Direct AI fixtures | 5/5 structurally handled | Four model outputs plus one explicit manual fallback; not a clinical benchmark |
-| Controlled AI queue | One job completed, one attempt, ASSESSED | Previous checkpoint before the new default-deny gate; re-run on the final release with only a fictional organisation allowlisted |
+| Controlled AI queue | One job completed, one attempt, ASSESSED | Re-verified on the refreshed candidate with only the new fictional organisation allowlisted; unrelated organisation denied |
 | Closed case journey | Closed in participant and reviewer views | Synthetic case only |
 | Local operational probe | API, frontend, DB responsive; worker process detected; four done jobs; no expired leases or failures | Point-in-time, not a hosted SLA |
 | Audit activity | 34 events in the preceding 24h at the probe | Aggregate count, not a completeness audit |
 | Frontend/DB checks | Three frontend suites, frontend lint/build, DB workflow tests passed at earlier checkpoint | Rerun against release candidate |
 
-The local probe read the running earlier deployment; the latest accelerator-branch changes require redeployment and a smoke check. No real participant data, real clinical deployment, measured clinical performance, customer traction, or regulatory compliance is claimed.
+The candidate at commit 65aca29 was refreshed locally. Live validation privacy and the controlled AI queue passed; the normal worker was restored without provider keys and without AI permission. GitHub Actions run 50991293732 passed the full verification workflow. The initial operational snapshot above remains historical evidence. No real participant data, real clinical deployment, measured clinical performance, customer traction, or regulatory compliance is claimed.
 
 ## Accelerator narrative
 
@@ -47,8 +47,8 @@ The local probe read the running earlier deployment; the latest accelerator-bran
 
 ## Release gates
 
-- Latest branch CI, database workflow, frontend build and end-to-end smoke checks.
-- Verify organisational AI permissions and separate attachment approval in the running candidate.
+- Candidate CI, database workflow, frontend build and controlled end-to-end smoke checks: passed for 65aca29.
+- Organisational text AI permission verified in the running candidate; attachment approval covered by regression tests, live attachment processing remains unverified.
 - Independent privacy/security review, dependency review, restore exercise, monitoring and escalation coverage.
 - Confirm provider data-processing terms, appropriate agreements and applicable clinical/data governance before processing real participant information.
 - Confirm accelerator-specific eligibility and submission requirements against its official rules before submission.
